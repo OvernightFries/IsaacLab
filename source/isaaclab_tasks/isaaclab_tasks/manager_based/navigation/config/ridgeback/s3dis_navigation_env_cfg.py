@@ -15,7 +15,7 @@ from pathlib import Path
 
 import isaaclab.sim as sim_utils
 from isaaclab.actuators import ImplicitActuatorCfg
-from isaaclab.assets import ArticulationCfg, AssetBaseCfg
+from isaaclab.assets import ArticulationCfg, AssetBaseCfg, RigidObjectCfg
 from isaaclab.envs import ManagerBasedRLEnvCfg
 from isaaclab.managers import EventTermCfg as EventTerm
 from isaaclab.managers import ObservationGroupCfg as ObsGroup
@@ -41,20 +41,13 @@ import isaaclab_tasks.manager_based.navigation.mdp as nav_mdp
 class S3DISNavigationSceneCfg(InteractiveSceneCfg):
     """Configuration for S3DIS navigation scene with Ridgeback."""
 
-    # Terrain (flat for now - will add USD room loading later)
-    terrain = TerrainImporterCfg(
-        prim_path="/World/ground",
-        terrain_type="plane",
-        terrain_generator=None,
-        max_init_terrain_level=0,
-        collision_group=-1,
-        physics_material=sim_utils.RigidBodyMaterialCfg(
-            friction_combine_mode="multiply",
-            restitution_combine_mode="multiply",
-            static_friction=1.0,
-            dynamic_friction=1.0,
+    # USD Room Environment (physics-enabled S3DIS room with RigidBodyAPI, centered at origin)
+    usd_room = AssetBaseCfg(
+        prim_path="{ENV_REGEX_NS}/Room",
+        spawn=sim_utils.UsdFileCfg(
+            usd_path="/home/ubuntu/robotics/pointcloud_pipeline/rl_envs/Area_3_office_1_physics_FIXED.usdc",
+            activate_contact_sensors=True,
         ),
-        debug_vis=False,
     )
 
     # Ridgeback robot
@@ -64,7 +57,7 @@ class S3DISNavigationSceneCfg(InteractiveSceneCfg):
             usd_path=f"{ISAAC_NUCLEUS_DIR}/Robots/Clearpath/RidgebackFranka/ridgeback_franka.usd",
             activate_contact_sensors=True,
             rigid_props=sim_utils.RigidBodyPropertiesCfg(
-                disable_gravity=False,
+                disable_gravity=True,
                 max_depenetration_velocity=5.0,
             ),
             articulation_props=sim_utils.ArticulationRootPropertiesCfg(
@@ -74,7 +67,7 @@ class S3DISNavigationSceneCfg(InteractiveSceneCfg):
             ),
         ),
         init_state=ArticulationCfg.InitialStateCfg(
-            pos=(0.0, 0.0, 0.4),
+            pos=(0.0, 0.0, 0.15),  # USD is centered at origin by Isaac Lab
             joint_pos={
                 # Base (dummy joints for holonomic control)
                 "dummy_base_prismatic_x_joint": 0.0,
@@ -153,8 +146,8 @@ class CommandsCfg:
         resampling_time_range=(10.0, 10.0),
         debug_vis=True,
         ranges=nav_mdp.UniformPose2dCommandCfg.Ranges(
-            pos_x=(-3.0, 3.0),
-            pos_y=(-3.0, 3.0),
+            pos_x=(-1.2, 1.2),  # Room width ~3m (centered at origin)
+            pos_y=(-2.2, 2.2),  # Room length ~5.6m (centered at origin)
             heading=(-math.pi, math.pi)
         ),
     )
@@ -244,14 +237,14 @@ class TerminationsCfg:
 class EventCfg:
     """Event terms for navigation."""
 
-    # Reset robot to random pose
+    # Reset robot to random pose within office boundaries
     reset_base = EventTerm(
         func=nav_mdp.reset_root_state_uniform,
         mode="reset",
         params={
             "pose_range": {
-                "x": (-0.5, 0.5),
-                "y": (-0.5, 0.5),
+                "x": (-1.0, 1.0),  # Reset within room bounds (centered at origin)
+                "y": (-2.0, 2.0),  # Reset within room bounds
                 "yaw": (-math.pi, math.pi)
             },
             "velocity_range": {
@@ -277,7 +270,7 @@ class S3DISNavigationEnvCfg(ManagerBasedRLEnvCfg):
 
     # Scene settings
     scene: S3DISNavigationSceneCfg = S3DISNavigationSceneCfg(
-        num_envs=4,
+        num_envs=1,  # Single environment for testing
         env_spacing=5.0
     )
 
